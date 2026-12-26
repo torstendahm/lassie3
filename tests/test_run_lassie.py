@@ -38,6 +38,16 @@ def test_existing_run_is_kept_without_force(settings, detections, threshold):
     assert detections.read_text() == "previous run\n"
 
 
+def test_existing_refined_run_is_kept_without_force(settings, detections):
+    settings = replace(settings, lassie_cf="phasenet", lassie_refine=250.0)
+
+    with pytest.raises(LassieError, match="run directory already exists"):
+        run_lassie.run(settings)
+
+    assert detections.read_text() == "previous run\n"
+    assert not detections.parent.with_suffix(".cf").exists()
+
+
 def test_force_replaces_an_existing_run(settings, detections):
     with pytest.raises(LassieError, match="waveform data path does not exist"):
         run_lassie.run(settings, force=True)

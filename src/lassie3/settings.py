@@ -102,6 +102,13 @@ FULL_APERTURE_GRID = Grid(
 )
 
 
+#: One station adds at most 1 for P and 1 for S to a PhaseNet image function of
+#: unit weight, whatever the noise. On a quiet day a multiple of the MAD can lie
+#: below that (40 MAD were 1.4 on 2020-12-22), and every pair of picks at a
+#: single station becomes a detection. At 3 at least two stations have to agree.
+PHASENET_MIN_THRESHOLD = 3.0
+
+
 @dataclass(frozen=True)
 class RunSettings:
     """Everything a single baseline run needs."""
@@ -138,6 +145,30 @@ class RunSettings:
     #: whole search grid rather than clustered near the array.
     lassie_mad_multiple: float = 30.0
 
+    #: Lowest level "auto" may give; 0 switches the limit off. None is
+    #: `PHASENET_MIN_THRESHOLD` when PhaseNet alone is stacked and no limit
+    #: otherwise, see `lassie_threshold_floor`.
+    lassie_min_threshold: float | None = None
+
+    #: What Lassie stacks: "classic" is its own STA/LTA onset and wave packet,
+    #: "phasenet" the PhaseNet probabilities Qseek uses (`lassie_phasenet`),
+    #: "combined" the sum of both.
+    lassie_cf: str = "classic"
+
+    #: Weight of the PhaseNet contributions. Alone it only scales the image
+    #: function; in "combined" it sets the balance against the classic pair,
+    #: whose image function is several hundred times larger in level.
+    lassie_phasenet_weight: float = 1.0
+
+    #: Node spacing in metres down to which every candidate of the fixed-grid
+    #: search is refined (`lassie3.refine`); None keeps stock Lassie.
+    lassie_refine: float | None = None
+
+    #: How detections are chosen from a refined image function: "lassie" or
+    #: "strongest" (`lassie3.redetect`). None is "lassie" for a new run, and
+    #: whatever a finished run was made with when it is searched again.
+    lassie_peaks: str | None = None
+
     #: Qseek defaults to "MAD", a noise-adaptive threshold on the semblance.
     qseek_detection_threshold: str | float = "MAD"
 
@@ -167,6 +198,18 @@ class RunSettings:
     #: Whether both detectors add the day's source-specific station terms, from
     #: `lassie3 ssst-terms`, to their Cake travel times at every search node.
     station_terms: bool = False
+
+    #: Another `terms.json` to take them from, such as terms learned from a
+    #: catalog of your own; None is the file measured for the day.
+    station_terms_file: Path | None = None
+
+    @property
+    def lassie_threshold_floor(self) -> float:
+        """Lowest level the "auto" threshold may take on this run's image function."""
+        if self.lassie_min_threshold is not None:
+            return self.lassie_min_threshold
+        # The classic functions have no such natural scale.
+        return PHASENET_MIN_THRESHOLD * self.lassie_phasenet_weight if self.lassie_cf == "phasenet" else 0.0
 
     @property
     def tmin(self) -> dt.datetime:
@@ -206,10 +249,15 @@ class RunSettings:
     def velocity_model_file(self) -> Path:
         return self.velocity_model or (self.results_dir / "_stage" / "velocity.nd")
 
+    def measured_terms_file(self, catalog: str | None = None) -> Path:
+        """Where the terms measured for `day` go, independent of the run tag; `catalog` names one of your own."""
+        name = f"eger-{self.day_str}" + (f"-{catalog}" if catalog else "")
+        return self.results_dir / "ssst" / name / "terms.json"
+
     @property
     def terms_file(self) -> Path:
-        """The station terms measured for `day`, independent of the run tag."""
-        return self.results_dir / "ssst" / f"eger-{self.day_str}" / "terms.json"
+        """The station terms a run with `station_terms` uses."""
+        return self.station_terms_file or self.measured_terms_file()
 
     @property
     def run_name(self) -> str:

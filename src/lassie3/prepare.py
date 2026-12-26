@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import tempfile
+from collections import Counter
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -68,6 +69,13 @@ def stage_waveforms(settings: RunSettings, blacklist: Collection[str] = ()) -> l
         if not traces:
             logger.warning("%s has none of %s, skipping", src.name, settings.channels)
             continue
+        # Lassie fills gaps with zeros, but joins the pieces of a channel in place
+        # as floats, which numpy refuses for integer samples. Same values as floats.
+        pieces = Counter(trace.nslc_id for trace in traces)
+        for trace in traces:
+            if pieces[trace.nslc_id] > 1:
+                logger.warning("%s: %s comes in %d pieces", src.name, trace.channel, pieces[trace.nslc_id])
+                trace.set_ydata(trace.ydata.astype(float))
         out = stage / src.name
         with replacing(settings, out) as new:
             pyrocko_io.save(traces, str(new))

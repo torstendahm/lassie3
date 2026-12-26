@@ -15,8 +15,22 @@ from lassie3.settings import DEFAULT_DAY, RunSettings
 
 def _settings(args: argparse.Namespace) -> RunSettings:
     settings = RunSettings(day=args.day, hours=args.hours, tag=args.tag)
+    if args.results_dir:
+        settings = replace(settings, results_dir=args.results_dir.resolve())
+    if args.data_dir:
+        settings = replace(settings, data_dir=args.data_dir.resolve())
+    if args.center:
+        settings = replace(settings, grid=replace(settings.grid, lat=args.center[0], lon=args.center[1]))
     if args.lassie_spacing:
         settings = replace(settings, grid=replace(settings.grid, lassie_spacing=args.lassie_spacing))
+    if args.lassie_cf:
+        settings = replace(settings, lassie_cf=args.lassie_cf)
+    if args.lassie_phasenet_weight is not None:
+        settings = replace(settings, lassie_phasenet_weight=args.lassie_phasenet_weight)
+    if args.lassie_refine:
+        settings = replace(settings, lassie_refine=args.lassie_refine)
+    if args.lassie_peaks:
+        settings = replace(settings, lassie_peaks=args.lassie_peaks)
     if args.velocity_model:
         settings = replace(settings, velocity_model=args.velocity_model)
     if getattr(args, "lassie_threshold", None) is not None:
@@ -25,9 +39,13 @@ def _settings(args: argparse.Namespace) -> RunSettings:
         settings = replace(settings, lassie_save_figures=True)
     if getattr(args, "lassie_mad_multiple", None) is not None:
         settings = replace(settings, lassie_mad_multiple=args.lassie_mad_multiple)
+    if getattr(args, "lassie_min_threshold", None) is not None:
+        settings = replace(settings, lassie_min_threshold=args.lassie_min_threshold)
     if getattr(args, "qseek_threshold", None) is not None:
         settings = replace(settings, qseek_detection_threshold=args.qseek_threshold)
-    return replace(settings, station_terms=args.station_terms)
+    if args.terms_file:
+        settings = replace(settings, station_terms_file=args.terms_file)
+    return replace(settings, station_terms=args.station_terms or args.terms_file is not None)
 
 
 def _day(value: str) -> dt.date:
@@ -56,11 +74,34 @@ def main(argv: list[str] | None = None) -> int:
                         help="1D model in Pyrocko nd format, shared by both detectors")
     parser.add_argument("--tag", default="",
                         help="suffix for a variant run so it does not overwrite the baseline")
+    parser.add_argument("--results-dir", type=Path,
+                        help="where staged inputs and runs live (default: results/)")
+    parser.add_argument("--data-dir", type=Path,
+                        help="where the waveform archive and StationXML live (default: data_icdp_eger/); "
+                             "use it with a --results-dir of its own")
+    parser.add_argument("--center", type=float, nargs=2, metavar=("LAT", "LON"),
+                        help="centre of the search volume, for another region (default: 50.32 12.35); its size "
+                             "stays 50 x 50 km and 20 km in depth")
     parser.add_argument("--lassie-spacing", type=float, metavar="METRES",
                         help="Lassie grid node spacing (default from settings, 2000)")
+    parser.add_argument("--lassie-cf", choices=["classic", "phasenet", "combined"],
+                        help="what Lassie stacks: its own STA/LTA and wave packet (classic, "
+                             "default), PhaseNet probabilities as Qseek does, or the sum of both")
+    parser.add_argument("--lassie-phasenet-weight", type=float,
+                        help="weight of the PhaseNet contributions (default 1); balances them "
+                             "against the classic ones in a combined run")
+    parser.add_argument("--lassie-refine", type=float, metavar="METRES",
+                        help="refine every candidate of Lassie's grid search by an octree down "
+                             "to this node spacing, e.g. 250 (default: no refinement)")
+    parser.add_argument("--lassie-peaks", choices=("lassie", "strongest"),
+                        help="with --lassie-refine: how detections are chosen; `strongest` also "
+                             "finds events closely before or after a stronger one (default: lassie)")
     parser.add_argument("--station-terms", action="store_true",
                         help="add the source-specific station terms that `ssst-terms` measured "
                              "for DAY to both detectors' travel times")
+    parser.add_argument("--terms-file", type=Path, metavar="TERMS_JSON",
+                        help="add the station terms of this file instead, e.g. those that "
+                             "`ssst-terms --catalog` learned from your own catalog")
     parser.add_argument("-v", "--verbose", action="store_true")
 
     sub = parser.add_subparsers(dest="command", required=True)
@@ -76,6 +117,9 @@ def main(argv: list[str] | None = None) -> int:
                                  '"auto" to place it above the run\'s own noise floor')
     run_lassie.add_argument("--lassie-mad-multiple", type=float,
                             help="MADs above the median at which \"auto\" sets the threshold")
+    run_lassie.add_argument("--lassie-min-threshold", type=float, metavar="LEVEL",
+                            help='lowest level "auto" may give (default: 3 with PhaseNet alone, so that no '
+                                 "single station can make a detection; otherwise none); 0 switches it off")
     run_lassie.add_argument("--figures", action="store_true",
                             help="save a figure per detection (slow above a few hundred)")
     run_lassie.add_argument("--force", action="store_true", help="overwrite an existing run")
@@ -117,6 +161,29 @@ def main(argv: list[str] | None = None) -> int:
                            help="minimum PhaseNet probability for a pick (default 0.3)")
     terms_cmd.add_argument("--train-days", type=_day, nargs="*", default=None, metavar="YYYY-MM-DD",
                            help="days to learn from (default: every day with data except DAY)")
+    terms_cmd.add_argument("--catalog", type=Path, nargs="+", metavar="PATH",
+                           help="learn from your own catalog instead of WBNET: Nordic (SEISAN) files, a folder "
+                                "of them, or CSV with time, latitude, longitude, depth_km; the terms then go to "
+                                "ssst/eger-DAY-NAME, NAME being that of the file or folder")
+    magnitudes = sub.add_parser("magnitudes", help="magnitudes of a finished run from restituted peak amplitudes")
+    magnitudes.add_argument("--detector", choices=("lassie", "qseek"), default="lassie",
+                            help="whose run to read (default: lassie); of Qseek only the pick-supported events")
+    magnitudes.add_argument("--scale", nargs="+", default=["iaspei"], metavar="NAME_OR_FILE",
+                            help="one or more magnitude scales, by name or as YAML files (default: iaspei); "
+                                 "--list-scales shows the names")
+    magnitudes.add_argument("--list-scales", action="store_true", help="show the scales that come with the program")
+    magnitudes.add_argument("--catalog", type=Path, nargs="+", metavar="PATH",
+                            help="compare with this catalog (formats as for ssst-terms) in addition to a fetched one")
+    magnitudes.add_argument("--highpass", type=float, default=2.0, metavar="HZ",
+                            help="corner of the high-pass applied to the ground motion (default: 2; use 1 or less "
+                                 "for events above about ML 3)")
+    magnitudes.add_argument("--min-probability", type=float, default=0.3,
+                            help="PhaseNet probability a station's P or S pick needs (default: 0.3)")
+    magnitudes.add_argument("--min-snr", type=float, default=2.0,
+                            help="peak amplitude over the peak of the noise before P (default: 2)")
+    magnitudes.add_argument("--min-stations", type=int, default=3, help="stations per event magnitude (default: 3)")
+    magnitudes.add_argument("--min-strength", type=float, metavar="LEVEL",
+                            help="leave out detections below this level or semblance")
     sub.add_parser("compare-ssst", help="four-way table and figure: each detector with and "
                                         "without station terms")
 
@@ -143,6 +210,12 @@ def main(argv: list[str] | None = None) -> int:
             fetch(settings)
             print(f"{len(load(settings))} reference events for {settings.day_str}")
         case "run-lassie":
+            if settings.lassie_cf != "classic":
+                # PhaseNet runs here too, so the repair comes first as in `run-qseek`.
+                from lassie3.doctor import unify_openmp
+
+                unify_openmp()
+
             from lassie3.run_lassie import run
 
             print(f"Lassie run directory: {run(settings, force=args.force)}")
@@ -195,12 +268,47 @@ def main(argv: list[str] | None = None) -> int:
                 outlier_level=args.outlier_level,
                 min_probability=args.min_probability,
             )
-            path = derive(settings, terms_settings, days=args.train_days)
+            catalog = None
+            if args.catalog:
+                from lassie3.catalog_file import CatalogFile
+
+                catalog = CatalogFile(args.catalog)
+            path = derive(settings, terms_settings, days=args.train_days, catalog=catalog)
             print(render_terms(StationTerms.load(path)))
             held_out = path.parent / "held-out.json"
             if held_out.exists():
                 print(f"Held-out check on {settings.day_str}: {held_out.read_text()}")
             print(f"Station terms: {path}")
+        case "magnitudes":
+            # PhaseNet picks here too, so the repair comes first as in `run-qseek`.
+            from lassie3.doctor import unify_openmp
+
+            unify_openmp()
+
+            from lassie3.magnitude import MagnitudeSettings, load_scales, scale_names
+            from lassie3.magnitude import run as run_magnitudes
+
+            if args.list_scales:
+                for scale in load_scales(scale_names()):
+                    low, high = scale.range_km
+                    print(f"{scale.name}: {scale.component} {scale.quantity}, {low:g} to {high:g} km; {scale.reference}")
+                return 0
+            catalogs = {}
+            if args.catalog:
+                from lassie3.catalog_file import CatalogFile
+
+                catalog = CatalogFile(args.catalog)
+                catalogs[catalog.name] = catalog.load(settings)
+            from lassie3.reference import load as load_reference
+
+            for event in load_reference(settings):
+                catalogs.setdefault(event["author"], []).append(event)
+            knobs = MagnitudeSettings(min_probability=args.min_probability, min_snr=args.min_snr,
+                                      min_stations=args.min_stations, highpass=args.highpass)
+            directory, text = run_magnitudes(settings, args.detector, load_scales(args.scale), knobs, catalogs,
+                                             args.min_strength)
+            print(text)
+            print(f"\nMagnitudes: {directory / 'events.csv'}")
         case "compare-ssst":
             from lassie3.ssst_compare import compare
             from lassie3.ssst_compare import render as render_ssst

@@ -16,13 +16,13 @@ def repair():
     sys.exit(",".join(sorted(loaded)) or 0)
 
 doctor.unify_openmp = repair
-cli.main([sys.argv[1]])
+cli.main(sys.argv[1:])
 sys.exit("not repaired")
 """
 
 
-@pytest.mark.parametrize("command", ["run-qseek", "ssst-terms"])
+@pytest.mark.parametrize("command", ["run-qseek", "ssst-terms", "magnitudes", "--lassie-cf phasenet run-lassie"])
 def test_repair_precedes_the_libraries(command):
-    result = subprocess.run([sys.executable, "-c", SCRIPT, command], capture_output=True, text=True)
+    result = subprocess.run([sys.executable, "-c", SCRIPT, *command.split()], capture_output=True, text=True)
 
     assert result.returncode == 0, result.stderr

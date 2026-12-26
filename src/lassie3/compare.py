@@ -236,7 +236,8 @@ def run_stations(settings: RunSettings) -> list[Station]:
     """
     from lassie.config import read_config
 
-    # Registers the shifter that the config of a run with station terms names.
+    # Register the types that the config of a run with station terms or PhaseNet names.
+    import lassie3.lassie_phasenet  # noqa: F401
     import lassie3.lassie_ssst  # noqa: F401
 
     config = _lassie_rundir(settings) / "config.yaml"

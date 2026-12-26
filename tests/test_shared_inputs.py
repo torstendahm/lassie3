@@ -94,7 +94,9 @@ def test_a_qseek_run_is_kept_when_the_day_is_not_staged(settings):
     assert detections.exists()
 
 
-def test_a_figure_shows_the_stations_of_its_run(settings):
+@pytest.mark.parametrize("signal", ["classic", "phasenet"])
+def test_a_figure_shows_the_stations_of_its_run(settings, signal):
+    settings = replace(settings, lassie_cf=signal)
     prepare(settings, blacklist=["XX.DDD"])
     rundir = settings.run_dir("lassie") / f"{settings.run_name}.turd"
     rundir.mkdir(parents=True)
@@ -116,6 +118,19 @@ def test_station_terms_are_measured_again(settings):
     # Without training days the measurement fails, so it cannot have been skipped.
     with pytest.raises(RuntimeError, match="no reference events"):
         derive(settings, days=[DAY])
+
+
+def test_terms_of_another_catalog_are_used_and_recorded(settings):
+    prepare(settings)
+    other = settings.measured_terms_file("mine")
+    other.parent.mkdir(parents=True)
+    other.write_text("mine")
+    settings = replace(settings, station_terms=True, station_terms_file=other)
+
+    shifter = run_lassie._shifter(settings, "P", "model")
+
+    assert shifter.terms_path == str(other.resolve())
+    assert input_manifest(settings)["station_terms"].endswith("eger-2024-03-20-mine/terms.json")
 
 
 def write_manifests(settings, *, station_terms):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -85,6 +86,25 @@ def build_config(
         trace_selector=channel_filter,
     )
 
+    contributions = [onset_p, packet_s]
+    if settings.lassie_cf in ("phasenet", "combined"):
+        from lassie3.lassie_phasenet import PhaseNetIFC
+
+        # Equal phase weights, as in Qseek.
+        phasenet = [
+            PhaseNetIFC(
+                name=f"PhaseNet{phase}",
+                phase=phase,
+                weight=settings.lassie_phasenet_weight,
+                fmin=fmin,
+                fmax=fmax,
+                shifter=_shifter(settings, phase, earthmodel.id),
+                trace_selector=channel_filter,
+            )
+            for phase in ("P", "S")
+        ]
+        contributions = phasenet if settings.lassie_cf == "phasenet" else contributions + phasenet
+
     return lassie_config.Config(
         receivers=_receivers(settings),
         data_paths=[str(settings.stage_dir)],
@@ -106,7 +126,7 @@ def build_config(
             dy=grid.lassie_spacing,
             dz=grid.lassie_spacing,
         ),
-        image_function_contributions=[onset_p, packet_s],
+        image_function_contributions=contributions,
         sharpness_normalization=False,
         detector_threshold=threshold,
         save_figures=save_figures,
@@ -199,8 +219,8 @@ def stacked_maximum(rundir: Path) -> np.ndarray:
     return np.concatenate(values)
 
 
-def calibrate_threshold(rundir: Path, mad_multiple: float) -> float:
-    """Place the detector threshold `mad_multiple` MADs above the typical level.
+def calibrate_threshold(rundir: Path, mad_multiple: float, minimum: float = 0.0) -> float:
+    """Place the detector threshold `mad_multiple` MADs above the typical level, but not below `minimum`.
 
     Median and MAD are used rather than mean and standard deviation because the
     image function is dominated by a stable noise floor with a long upper tail;
@@ -218,6 +238,9 @@ def calibrate_threshold(rundir: Path, mad_multiple: float) -> float:
         values.max(),
         threshold,
     )
+    if threshold < minimum:
+        logger.info("threshold raised from %.2f to the minimum of %.2f", threshold, minimum)
+        return minimum
     return threshold
 
 
@@ -232,6 +255,9 @@ def run(settings: RunSettings, force: bool = False) -> Path:
 
     An existing run directory is replaced only with `force`; Lassie refuses it
     otherwise.
+
+    With `lassie_refine` one pass is enough: the detections are then taken from
+    the refined image function (`lassie3.refine`), not by Lassie's own pass.
     """
     run_dir = settings.run_dir(APPROACH)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -239,11 +265,17 @@ def run(settings: RunSettings, force: bool = False) -> Path:
 
     util.setup_logging("lassie3", "info")
 
+    if settings.lassie_refine:
+        return _run_refined(settings, turd, force)
+    if settings.lassie_peaks == "strongest":
+        raise SystemExit("--lassie-peaks strongest needs --lassie-refine: without it Lassie itself "
+                         "chooses the detections")
+
     threshold = settings.lassie_detector_threshold
     if threshold == "auto":
         logger.info("calibration pass: measuring the image function")
         _search(settings, CALIBRATION_THRESHOLD, save_figures=False, force=force)
-        threshold = calibrate_threshold(turd, settings.lassie_mad_multiple)
+        threshold = calibrate_threshold(turd, settings.lassie_mad_multiple, settings.lassie_threshold_floor)
         # The directory is now the calibration pass's own.
         force = True
 
@@ -255,14 +287,55 @@ def run(settings: RunSettings, force: bool = False) -> Path:
         force=force,
     )
 
-    config_path = run_dir / f"{settings.run_name}.config.yaml"
+    _write_provenance(settings, config, turd)
+    return turd
+
+
+def _run_refined(settings: RunSettings, turd: Path, force: bool) -> Path:
+    """Scan once on the fixed grid, refine around the candidates, then detect."""
+    from lassie3.redetect import SavedRun
+    from lassie3.refine import Recording, refine
+
+    if settings.lassie_save_figures:
+        logger.warning("figures show Lassie's own search and are not made for refined runs")
+
+    # About 350 MB per day of nine stations and two phases, needed only until
+    # the refinement is done.
+    recording = Recording(turd.with_suffix(".cf"))
+    shutil.rmtree(recording.directory, ignore_errors=True)
+    logger.info("scan on the fixed grid")
+    config = _search(
+        settings, CALIBRATION_THRESHOLD, save_figures=False, force=force, recording=recording
+    )
+
+    threshold = settings.lassie_detector_threshold
+    if threshold == "auto":
+        threshold = calibrate_threshold(turd, settings.lassie_mad_multiple, settings.lassie_threshold_floor)
+    median = float(np.median(stacked_maximum(turd)))
+    refine(config, turd, recording, settings.lassie_refine, median, float(threshold))
+    shutil.rmtree(recording.directory, ignore_errors=True)
+
+    # The persisted configs should name the level the detections were made at.
+    config.detector_threshold = float(threshold)
+    lassie_config.write_config(config, str(turd / "config.yaml"))
+    _write_provenance(settings, config, turd)
+    saved = SavedRun(settings)
+    count = saved.write(float(threshold), turd)
+    # So that searching the run again follows the same rule.
+    made = turd / "refined" / "refinement.json"
+    made.write_text(json.dumps(json.loads(made.read_text()) | {"peaks": saved.rule}, indent=2))
+    logger.info("%d detections above %.2f after refinement", count, threshold)
+    return turd
+
+
+def _write_provenance(settings: RunSettings, config, turd: Path) -> None:
+    config_path = turd.with_suffix(".config.yaml")
     lassie_config.write_config(config, str(config_path))
     logger.info("wrote Lassie config to %s", config_path)
 
     from lassie3.prepare import input_manifest
 
     (turd / "inputs.json").write_text(json.dumps(input_manifest(settings), indent=2))
-    return turd
 
 
 def _search(
@@ -270,11 +343,15 @@ def _search(
     threshold: float,
     save_figures: bool,
     force: bool,
+    recording=None,
 ) -> lassie_config.Config:
     """Run one Lassie pass, returning the config it was driven with."""
     config = build_config(settings, threshold=threshold, save_figures=save_figures)
     config.set_basepath(str(settings.run_dir(APPROACH)))
     config.set_config_name(settings.run_name)
+
+    if recording is not None:
+        recording.attach(config.image_function_contributions)
 
     # `nparallel` goes straight to pyrocko's OpenMP stacker; it only helps when
     # pyrocko was built with OpenMP, which `pyproject.toml` arranges.
