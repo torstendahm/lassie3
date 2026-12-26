@@ -1,0 +1,499 @@
+# Lassie v1 and Qseek compared
+
+Both programs on one day of the ICDP-EGER data set with identical inputs: first as
+shipped, then with station terms. For the extended Lassie see [Results](results.md).
+
+Both detectors stack shifted characteristic functions over a search volume, but
+differ in both halves of that:
+
+| | Lassie v1 | Qseek |
+|---|---|---|
+| characteristic function | STA/LTA onset (P) + envelope wave packet (S) | PhaseNet P/S probabilities (SeisBench) |
+| search volume | fixed regular grid | octree, refined toward the peak |
+| threshold | absolute level on the image function | adaptive: 10x the MAD of each window's semblance, as both peak height and prominence |
+
+Shared on purpose: the same day, the same stations at their true
+elevations, the same `HH?` channels, the same 1D velocity model, the same
+50x50x20 km search volume and reference point, and the same 2-30 Hz band for
+the waveform/P side. **Not** shared, because each is a stock capability of one
+tool only, and worth knowing before attributing a difference to "the
+algorithm":
+
+| | Lassie v1 | Qseek |
+|---|---|---|
+| location resolution | 2 km fixed nodes (a 1 km variant is run for comparison) | 312 m finest octree node, plus interpolation between nodes |
+| boundary handling | none | rejects detections within 2.5 km of the lateral/bottom faces |
+| station weighting | none | distance taper (`mean_interstation`), at least 4 closest stations |
+| filtering | causal 4th-order high/low-pass per characteristic function | zero-phase 4th-order bandpass before PhaseNet |
+| S band | 2-15 Hz wave-packet detector | 2-30 Hz waveform band into PhaseNet |
+
+## Running it
+
+```sh
+task sync        # install from uv.lock, then repair the OpenMP linkage
+task all         # prepare -> lassie -> qseek -> figure -> summary
+task ssst        # station terms from the other days, both detectors with them, four-way comparison
+```
+
+`task smoke` runs the same pipeline over one hour, for checking a config change
+without paying for a full day.
+
+Run `task --list` for everything else. Any task takes `DAY` and `HOURS`:
+
+```sh
+task all DAY=2024-03-21 HOURS=6
+```
+
+## Reading the figure
+
+- **Grey crosses** are Lassie's fixed 2 km grid nodes. They sit at odd-kilometre
+  offsets from the reference point (`xmin + i * dx`), so the lattice is
+  visibly off-centre; Lassie detections can only ever fall on these crosses,
+  which is why its epicentres look quantised.
+- **Marker size** grows with the detector's own strength (image function for
+  Lassie, semblance for Qseek), scaled within each catalog, so the threshold's
+  effect can be judged by eye without a re-run.
+- **Faded markers** are detections whose own evidence does not support the
+  location: Qseek ones with fewer than 6 picks or no azimuthal spread, Lassie
+  ones within one node of the search-volume boundary (Qseek rejects those
+  itself; Lassie has no such rejection, so it is applied when reading its
+  catalog, never inside Lassie). Legends spell out the criterion; it is a
+  support flag, not an uncertainty.
+- **Lassie positions in the two overview panels are jittered** uniformly
+  within their grid cell (±1 km on a 2 km grid; surface nodes downward only),
+  with one fixed offset per detection so a detection sits in the same place
+  in every view. Lassie cannot resolve position inside a cell, so this loses
+  nothing, and it stops a cluster of detections on one node from collapsing
+  into a single marker. Qseek's positions are its own interpolated estimates
+  and are never moved. The close-ups draw exact positions (with a "×n" where
+  Lassie detections share a node) and every statistic uses exact positions;
+  `lassie3 plot --no-jitter` draws the raw nodes everywhere.
+- **Gold stars** are the ISC reference events, numbered as in the review's
+  per-event table; in the two close-ups a line joins each star to the
+  detection credited with recovering it. The depth close-up spans the full
+  0-20 km; matches outside a close-up's ±4 km window are listed on the panel
+  with their distance and depth rather than silently clipped.
+- **Agreement bars** are medians with every event drawn as a dot, because a
+  median hides Lassie's bimodal depth error; the dashed line is what a
+  constant 9.9 km guess would score.
+
+`task plot:strict` renders the same runs showing only detections above
+`median + 40 MAD` for Lassie (84.2 here) and semblance 0.5 for Qseek; override
+with `LASSIE_MIN_MAD=… QSEEK_MIN_SEMBLANCE=…`. On 2024-03-20 that keeps 25 of
+Lassie's 47 (11 of the 13 reference events survive) and 94 of Qseek's 1105
+(85 pick-supported, all 13 survive). The run threshold is left at 30 MAD
+because the two reference events Lassie loses at 40 MAD sit in the middle of
+its catalog by strength: Lassie's score does not separate them from the noise,
+so any stricter level trades recall for purity.
+
+`lassie3 summary` prints catalog counts, depth distributions, the overlap
+between the two catalogs, and validation against an independent reference.
+
+## Validation
+
+Detection counts alone say nothing — they follow from where each threshold was
+placed. `task catalog` fetches an independent catalog from **ISC**, once
+per day, and `task summary` scores both detectors against its events inside the
+search volume. The ISC revises its bulletin, so a copy already in
+`results/_stage/` is kept; delete it to fetch a new one.
+
+ISC is used specifically because it redistributes **WBNET**, the dense local
+network over this swarm zone, which reports down to about ML 0.0. This matters:
+on 2024-03-20, EMSC/BGR lists **zero** events in the region while ISC lists
+**thirteen** (11 WBNET with ML 0.13–0.69, 2 PRU without magnitude). Validating
+against a regional catalog with an
+ML ~1.5 completeness limit would have wrongly suggested every detection that day
+was a false alarm.
+
+The reference is **11 WBNET events with ML 0.13-0.69 and 2 PRU events without
+magnitude**; its depths span 9.4-10.2 km and carry no uncertainty, so a
+detector's depth error against it measures *agreement with a narrow catalog*,
+not depth resolution: guessing 9.9 km for every event already scores a 0.10 km
+median error.
+
+Results for 2024-03-20, against those 13 events:
+
+| | recovered ±5 s (±1 s) | origin time med / mean | epicentre med / mean | depth med / mean | detections |
+|---|---|---|---|---|---|
+| Lassie v1 | **13/13** (7/13) | 0.63 / 1.59 s | 2.05 / 3.35 km | 2.60 / 5.44 km | 47 |
+| Qseek | **13/13** (13/13) | **0.04 / 0.18 s** | **0.96 / 1.21 km** | **0.09 / 0.22 km** | 1105 (109 pick-supported) |
+
+Both notice every catalogued earthquake. Qseek's locations agree with WBNET
+about an order of magnitude better; Lassie's medians flatter it, because its
+errors are bimodal (see the review below), which is why the means are given
+too. Both detectors sit systematically **north-east of the reference**
+(mean offset against the 11 WBNET events: Lassie N +1.2 / E +2.3 km, Qseek
+N +0.8 / E +0.5 km). The common displacement is consistent with shared
+modelling or geometry effects — the same waveforms, one-sided array, 1D model
+and travel-time engine feed both — but these runs do not isolate its cause.
+
+The counts are not comparable as-is: Lassie was run at a strict operating point
+(47/day) and Qseek at its permissive adaptive default (1105/day, of which 109
+have at least 6 picks and non-zero azimuthal coverage). All 13 reference
+events fall inside that pick-supported subset. Neither flag is an uncertainty
+estimate — matched Qseek events still have ~240 degree azimuthal gaps on this
+array — so the surplus detections in both catalogs are **unverified
+candidates**, not a validated catalog.
+
+Receiver elevations matter and were initially wrong on the Lassie side: its
+`stations_path` loader sets receiver depth from the sensor's burial depth
+(0-34 m), not its elevation, so every station sat at sea level while Qseek
+traced from the true 510-870 m. Explicit receivers (a stock config feature)
+fix that; the fix changed Lassie's catalog from 49 to 47 detections, left every
+recall figure unchanged, and moved its shallow location mode from the 2 km node
+to the surface.
+
+### Adversarial review
+
+`task review` re-examines those numbers for the ways they could mislead, and
+writes `results/review-<run>.json`. Findings for 2024-03-20:
+
+- **Recovery is not chance.** With a ±5 s tolerance, Lassie's 47 detections
+  cover 0.5 % of the day (0.07 recoveries expected at random); Qseek's full
+  1105 cover 12.0 % (1.56 expected), its pick-supported 109 cover 1.0 %
+  (0.14). Sliding the whole reference pattern around the day 10,000 times
+  never recovers more than 3 (Lassie), 8 (Qseek, all) or 3 (Qseek,
+  pick-supported) events; the real pattern recovers 13. Every Qseek match
+  carries 12–14 picks and a semblance of 1.10–1.58, near the top of its
+  catalog (worst rank 27 of 1105).
+- **"13/13" is temporal association.** The matcher pairs events
+  and detections by time alone, the closest first and each detection once,
+  within ±5 s and with no spatial condition. With a 5 km
+  epicentral gate Lassie recovers 12/13 (the 06:24:55 match is 14.7 km away
+  at 18 km depth), Qseek 13/13.
+- **Lassie's depth median hides a bimodal failure.** Per event, its depth error
+  is either about +2 km (the 12 km node for events at ~9.9 km: six of the
+  thirteen, one at 10 km) or about **−10 km** (five placed at the surface,
+  each with an origin time ~2.5 s late), plus one at 18 km. Before the
+  receiver-elevation fix the shallow mode sat at the 2 km node instead; the
+  trade-off itself is the depth/origin-time ambiguity of a one-sided array,
+  which a 2 km grid cannot resolve. Qseek's depth errors are all within
+  ±0.8 km.
+- **Lassie's 13/13 only holds at a wide tolerance.** Recall against the 13
+  events at ±0.5 / 1 / 2 / 3 / 5 s is 5 / 7 / 7 / 11 / 13 for Lassie and
+  11 / 13 / 13 / 13 / 13 for Qseek. Lassie *notices* every event; it times
+  barely half of them to within a second, because the late origin time is
+  the other half of its depth error — and the sweep shows that this does not
+  change with the threshold.
+- **One Lassie recovery is dubious.** The 06:24:55 event is matched by a
+  detection 14.7 km away at 18 km depth, 3.8 s early, ranked 27th of 47 by
+  strength. Honest reading: 12/13 recovered plus one ambiguous association
+  inside the tolerance.
+- **Lassie's catalog is mostly boundary.** 34 of 47 detections lie within one
+  node of the surface, 3 at the lateral edge, 2 at the bottom; 10 are clean
+  interior. Qseek rejects lateral and bottom boundary hits itself and leaves
+  only the surface (485 of 1105; 3 of the 109 pick-supported).
+- **The true events are not simply the strongest.** 8 of Lassie's and 8 of
+  Qseek's top-13 detections are catalogued events (Lassie's worst true event
+  ranks 31st of 47, Qseek's 27th of 1105); the rest of Qseek's top ranks sit
+  in the same 10 km cluster and may be uncatalogued micro-events, but nothing
+  here can confirm that.
+- **Possible duplicate reference entry.** ISC lists a PRU solution at 04:04:40
+  and a WBNET one at 04:05:11, 31.5 s apart. Both detectors report separate,
+  pick-supported detections for each, so they are probably two events; recall
+  without the pair is 12/12 either way.
+- **The surplus detections cluster in time with the swarm.** 66 % of Lassie's
+  detections and 58 % of Qseek's pick-supported ones fall within ±30 min of
+  a catalogued event, against 28.5 % of the day covered by such windows
+  (enrichment x2.3 and x2.0). Swarm activity clusters in time and random noise
+  does not, so this is *consistent with* much of the clutter near the source
+  zone being sub-catalog micro-seismicity — but it is not proof: coda,
+  aftershock-triggered noise and shared time-of-day noise conditions cluster
+  too, and nothing here inspects waveforms. Qseek's full 1105 show no such
+  enrichment (x1.15): outside the pick-supported subset the catalog is
+  dominated by one-or-two-pick detections with no temporal association,
+  including a persistent blob at 12.24°E / 50.27°N, 0–3 km deep, south-west of
+  ROHR and WERN.
+- **Lassie mostly avoids its 10 km node.** The grid has a node ~0.6 km from
+  the reference cluster at exactly 10 km depth; only one recovered event
+  landed on it, the rest went to 12 km or to the surface. A 2 km grid cannot
+  by itself explain choosing 0 km over an available 10 km node. The nominal
+  30:1 P:S weighting is a suspect, but nominal weights are not effective
+  contributions (P's smoothing and normalisation rescale it), so the cause
+  stays open until the P and S characteristic functions of the failed events
+  are inspected directly.
+- **Qseek's epicentres are biased, not scattered.** Its matches form a tight
+  cluster displaced ~1 km north-east of the WBNET locations — the 0.96 km
+  median error is systematic, most likely velocity-model and geometry bias.
+- **The passband is not perfectly shared.** Qseek band-passes waveforms at
+  2–30 Hz before PhaseNet; Lassie's P onset uses 2–30 Hz but its S wave-packet
+  detector 2–15 Hz. The velocity model, stations, channels, day and search
+  volume are verified identical from the persisted run configs.
+
+## Thresholds
+
+The two detectors do not share a threshold scale, so they are calibrated
+separately against their own noise floor:
+
+- Qseek uses its built-in `MAD` semblance threshold.
+- Lassie has only an absolute level, whose scale depends on station count and
+  weights. `--lassie-threshold auto` (the default) therefore stacks twice: once
+  with detection disabled to measure the image function, then again at
+  `median + 30 x MAD`. Tune with `--lassie-mad-multiple`, or pass an absolute
+  number to skip calibration.
+
+Detection counts are consequently **not** a like-for-like sensitivity
+comparison; they depend on where each threshold was placed, and they are very
+sensitive to it. The Lassie sweep below comes from **actual runs** at each
+level (tagged `mad20`, `mad40`, `mad60` next to the baseline), not from
+counting peaks in the saved image function, which over-counts across
+overlapping windows. The Qseek rows are post-filters of the one saved run, and
+a post-filter is not a fresh run: a different threshold would also change
+Qseek's peak selection and octree refinement.
+
+Sweep on 2024-03-20 (`task sweep`; "supported" = interior of the search
+volume for Lassie, ≥6 picks with azimuthal coverage for Qseek):
+
+| detector | level | detections | of which supported | recovered ±5 s | recovered ±1 s |
+|---|---|---:|---:|---:|---:|
+| lassie (baseline) | 30 MAD = 71.4 | 47 | 10 | 13/13 | 7/13 |
+| lassie (mad20) | 20 MAD = 58.6 | 140 | 24 | 13/13 | 7/13 |
+| lassie (mad40) | 40 MAD = 84.2 | 25 | 8 | 11/13 | 7/13 |
+| lassie (mad60) | 60 MAD = 109.8 | 5 | 5 | 5/13 | 5/13 |
+| qseek (post-filter) | semblance ≥ 0 | 1105 | 109 | 13/13 | 13/13 |
+| qseek (post-filter) | semblance ≥ 0.2 | 317 | 109 | 13/13 | 13/13 |
+| qseek (post-filter) | semblance ≥ 0.3 | 165 | 106 | 13/13 | 13/13 |
+| qseek (post-filter) | semblance ≥ 0.5 | 94 | 85 | 13/13 | 13/13 |
+| qseek (post-filter) | semblance ≥ 0.7 | 56 | 56 | 13/13 | 13/13 |
+| qseek (post-filter) | semblance ≥ 1 | 34 | 34 | 13/13 | 13/13 |
+| qseek (post-filter) | semblance ≥ 1.1 | 27 | 27 | 13/13 | 13/13 |
+
+Below roughly 20 MAD, Lassie's catalog is visibly noise: detections spread
+evenly across the whole search grid instead of clustering near the array. Qseek
+degrades more gracefully because its per-event pick count and azimuthal coverage
+let weak locations be filtered afterwards; `lassie3 summary` reports both the
+raw and the pick-supported counts for that reason.
+
+## Variants
+
+Tagged runs live next to the baseline (`results/lassie/eger-<day>-<tag>.turd`)
+and are compared against the baseline Qseek run. The runs below were made
+with the seven SX stations and are archived under `results/archive-sx7/`.
+
+**1 km Lassie grid** (`task lassie:grid1km`, ~35 min): the obvious objection to
+Lassie's location errors is its 2 km node spacing — nearest-node assignment
+alone would cost ~0.9 km horizontally and ~0.2 km in depth. Halving the
+spacing (54,621 nodes, chunked stacking) changes essentially nothing:
+
+| | 2 km baseline | 1 km variant |
+|---|---|---|
+| detections at 30 MAD of its own image function | 47 (threshold 71.4) | 42 (threshold 72.4) |
+| recovered at ±0.5 / 1 / 3 / 5 s | 5 / 7 / 11 / 13 | 4 / 7 / 11 / 13 |
+| median origin time / epicentre / depth error | 0.63 s / 2.05 km / 2.60 km | 0.63 s / 2.05 km / 2.60 km |
+| mean origin time / epicentre / depth error | 1.59 s / 3.35 km / 5.44 km | 1.60 s / 3.38 km / 5.21 km |
+| matched depth nodes | 0 km ×5, 10 ×1, 12 ×6, 18 ×1 | 1 km ×5, 11 ×1, 12 ×6, 19 ×1 |
+| within one node of the surface | 34 of 47 | 29 of 42 |
+
+The same five events still go shallow with a ~2.5 s late origin time and the
+same seven go to 11–12 km, on a grid that now has nodes at 9 and 10 km. The
+epicentre error does not move either. Lassie's errors on this array are a
+property of its characteristic functions and the one-sided geometry, not of
+its grid. (The finer grid also halves Lassie's travel-time interpolation
+tolerance, which is tied to the node spacing, so this run is not *only* a
+resolution change; it is nonetheless the closest stock Lassie gets to Qseek's
+312 m octree.)
+
+## Nine stations and station terms
+
+Everything above was measured with the seven SX stations. This section uses
+all nine open stations and adds the source-specific station terms (SSST)
+that neither detector has on its own.
+
+### Nine-station baseline
+
+`task all` with CZ.NKC and GQ.LNDWU staged, same operating points as before
+(Lassie at 30 MAD of its own image function, Qseek at its `MAD` default):
+
+| | Lassie, 7 SX (`sx7`) | Lassie, 9 stations | Qseek, 7 SX (`sx7`) | Qseek, 9 stations |
+|---|---|---|---|---|
+| detections (of which supported) | 47 (10) | 38 (16) | 1105 (109) | 1071 (130) |
+| Lassie threshold (30 MAD) | 71.4 | 90.9 | | |
+| recovered at ±0.5 / 1 / 2 / 3 / 5 s | 5 / 7 / 7 / 11 / 13 | 9 / 10 / 10 / 12 / 13 | 11 / 13 / 13 / 13 / 13 | 11 / 13 / 13 / 13 / 13 |
+| median origin time / epicentre / depth error | 0.63 s / 2.05 km / 2.60 km | 0.40 s / 2.11 km / 2.2 km | 0.043 s / 0.96 km / 0.09 km | 0.063 s / 0.81 km / 0.10 km |
+| mean origin time / epicentre / depth error | 1.59 s / 3.35 km / 5.44 km | 0.90 s / 2.38 km / 3.47 km | 0.18 s / 1.21 km / 0.22 km | 0.18 s / 0.94 km / 0.15 km |
+| mean offset north / east vs WBNET events | +1.22 / +2.30 km | +1.22 / +1.75 km | +0.75 / +0.48 km | +0.32 / +0.56 km |
+
+Two stations south of the source did what the geometry argument predicted.
+Lassie's origin-time error tightened and its depth mode moved from the surface
+to the 12 km node: 10 of its 13 matches now sit 1.8–2.6 km too deep and the
+other three at the 2 km node, 8 km too shallow. Twelve of its thirteen
+matches fall on one node 2.1 km north-east of the cluster, the thirteenth on
+the next node east. Qseek's epicentre error fell from 0.96 to 0.81 km; against
+the WBNET events its mean offset went from +0.75 km north / +0.48 km east to
++0.32 / +0.56 km — the north component shrank, the east did not, the vector
+from 0.89 to 0.64 km. Adding two well-placed stations changed more than any
+threshold or grid variant above.
+
+### Source-specific station terms
+
+Both detectors shift by Cake travel times through one 1D model, so whatever
+that model gets wrong along a particular path goes straight into the stack.
+Station terms are the standard remedy (static terms per station, or
+source-specific ones that vary with the source position; see
+[SCOTER](https://github.com/nimanzik/scoter), Nooshiri et al. 2019). Qseek
+ships a static per-station variant (`SimpleCorrections`, fed from its own
+earlier runs); neither tool derives terms from an external catalog or makes
+them source-specific, so this project does both in a first pass and feeds the
+result into a second:
+
+1. **Measure** (`task ssst:terms`, `src/lassie3/ssst.py`). For every WBNET
+   event on the *other* days of the data set (185 events, all on 2024-03-21
+   to -29; the evaluation day is held out, so no reference event informs
+   the terms it is scored against), PhaseNet picks P and S at every station
+   within ±2 s / ±3 s of the Cake arrival from the WBNET hypocentre, using the
+   same weights and the same zero-phase 2–30 Hz band as the Qseek run. The
+   residual is pick minus modelled arrival. Per event, the mean over all its
+   picks is removed — that is what re-solving the origin time would absorb —
+   and residuals beyond 6 robust standard deviations per phase are rejected,
+   as in SCOTER's dynamic outlier rejection. 2945 of 3020 picks survive
+   (median PhaseNet probability 0.96); 184 of the 185 events contribute.
+2. **Apply** (`task ssst:lassie`, `task ssst:qseek`, tag `ssst`). At every
+   search node each detector adds, per station and phase, the bicube
+   distance-weighted mean residual of the reference events within 3 km of the
+   node (SCOTER's weight, `(1 − (d/r)³)³`), with the static term — the plain
+   mean residual per station and phase — entering as five pseudo-events, so
+   nodes far from any reference event get exactly the static term and nodes
+   inside the cluster get the cluster's own. SCOTER shrinks the radius over
+   relocation iterations; the reference hypocentres here are fixed, so one
+   pass is the whole computation. `results/ssst/eger-<day>/terms.png` shows
+   the events used, the static terms, the residual distributions and the
+   term field of one station.
+
+This is SCOTER-inspired, not a reproduction of SCOTER. SCOTER relocates the
+events and iterates with a shrinking radius, adds a zero pseudo-residual and
+the previous term at every step, includes the target event's own residual,
+and scales its outlier cutoff with a factor fitted to the data; here the
+hypocentres are fixed external ones, the static term is a plain mean, the
+cutoff uses the normal-distribution factor 1.4826 × MAD, and search nodes
+rather than events receive the terms. The 3 km radius and the five-event
+prior are choices this experiment did not optimise.
+
+Neither tool is patched for this. Lassie takes any `Shifter` subclass in an
+image-function contribution, and Qseek any `TravelTimeCorrections` subclass as
+`station_corrections`; `src/lassie3/lassie_ssst.py` and
+`src/lassie3/qseek_ssst.py` implement one each, and the detectors' stacking,
+refinement and detection code runs exactly as in the baseline on a table with
+the terms added. Both persisted run configs show the plugin
+(`!lassie3.CorrectedCakePhaseShifter`, `"corrections": "SSSTCorrections"`).
+
+Static terms learned for 2024-03-20 (seconds, observed minus modelled after
+per-event demeaning; σ is the scatter of the residuals, n their count):
+
+| station | P term (s) | n | σ (s) | S term (s) | n | σ (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| CZ.NKC | +0.026 | 172 | 0.046 | -0.038 | 172 | 0.054 |
+| GQ.LNDWU | +0.020 | 181 | 0.021 | -0.051 | 183 | 0.034 |
+| SX.GUNZ | +0.095 | 170 | 0.021 | +0.097 | 183 | 0.044 |
+| SX.MULD | -0.025 | 150 | 0.054 | +0.007 | 176 | 0.049 |
+| SX.ROHR | -0.030 | 102 | 0.048 | -0.148 | 111 | 0.038 |
+| SX.TANN | -0.077 | 180 | 0.036 | -0.109 | 181 | 0.050 |
+| SX.TRIB | -0.022 | 173 | 0.025 | -0.056 | 176 | 0.067 |
+| SX.WERD | -0.009 | 126 | 0.069 | -0.048 | 159 | 0.040 |
+| SX.WERN | +0.126 | 168 | 0.029 | +0.169 | 182 | 0.031 |
+
+The terms are small — ±0.17 s at most, the raw residuals average +0.035 s
+(P) and −0.037 s (S), and the per-event origin-time offsets they remove
+scatter by 0.19 s — which says the approximate 1D model is not far off for
+this cluster. They are nonetheless well determined (standard errors of a few
+milliseconds) and consistent in sign across the array: WERN and GUNZ, west and
+south-west of the source, are late; TANN and ROHR early. Because 176 of the
+185 training events lie in the same cluster as the evaluation day's events,
+the source-specific term at the cluster is essentially the cluster's own mean
+residual (the source-specific term differs from the static one by at most
+0.01 s there), and the "source-specific" part only shows up at the nine
+southern events, where it reaches ±0.09 s (CZ.NKC S +0.089 s and SX.MULD S
+−0.092 s at the two sub-clusters; the station drawn in `terms.png`, GQ.LNDWU,
+moves by ±0.03 s). With reference events spread over several zones the same
+code would give genuinely position-dependent corrections.
+
+The terms do generalise to the held-out day. Measuring the evaluation day's
+own 11 WBNET events the same way (`results/ssst/eger-2024-03-20/held-out.json`,
+with the picks in `held-out-picks.csv`; 177 picks) and subtracting the term at
+each hypocentre reduces the RMS of the
+demeaned residuals from 0.087 s to 0.051 s for P and from 0.098 s to 0.035 s
+for S; the residuals correlate with the terms at 0.82 (P) and 0.93 (S). The
+static terms alone achieve the same (0.051 s and 0.037 s), which is the
+one-cluster situation described above. So the corrections are real; whether
+a detector profits from a 0.05–0.1 s tightening of its travel times is what
+the next section measures.
+
+### Four-way comparison
+
+Both detectors re-run with the terms (`task ssst`, tag `ssst`) at the same
+operating points as without them — Lassie re-calibrated to 30 MAD of its own
+image function (91.0 with terms, 90.9 without), Qseek at `MAD` — and scored
+against the same 13 reference events (`lassie3 compare-ssst`,
+`results/compare-ssst-eger-2024-03-20.json`; errors are medians and means over
+the matched events, bias is the mean signed offset detection − reference).
+The command refuses runs whose `inputs.json` differ in anything but the station
+terms:
+
+| | lassie | lassie+ssst | qseek | qseek+ssst |
+|---|---:|---:|---:|---:|
+| detections | 38 | 38 | 1071 | 1114 |
+| of which supported | 16 | 15 | 130 | 140 |
+| recovered ±0.5 s | 9 | 10 | 11 | 11 |
+| recovered ±1 s | 10 | 10 | 13 | 13 |
+| recovered ±2 s | 10 | 10 | 13 | 13 |
+| recovered ±3 s | 12 | 12 | 13 | 13 |
+| recovered ±5 s | 13 | 13 | 13 | 13 |
+| recovered ±5 s and within 5 km | 13 | 13 | 13 | 13 |
+| median origin-time error (s) | 0.395 | 0.395 | 0.063 | 0.009 |
+| median epicentre error (km) | 2.11 | 1.98 | 0.81 | 0.24 |
+| median depth error (km) | 2.20 | 2.20 | 0.10 | 0.10 |
+| mean origin-time error (s) | 0.902 | 0.937 | 0.183 | 0.160 |
+| mean epicentre error (km) | 2.38 | 2.12 | 0.94 | 0.49 |
+| mean depth error (km) | 3.47 | 3.47 | 0.15 | 0.13 |
+| bias north (km) | +1.51 | +1.51 | +0.62 | +0.27 |
+| bias east (km) | +1.75 | +1.14 | +0.62 | +0.16 |
+| bias depth (km) | -0.19 | -0.19 | +0.03 | -0.03 |
+| bias origin time (s) | +0.354 | +0.408 | +0.088 | +0.142 |
+
+![Each detector with and without station terms](images/station-terms.png)
+
+**Qseek gains a lot.** Its median epicentre error drops from 0.81 km to
+0.24 km and the mean from 0.94 km to 0.49 km, and the gain is not a few
+events pulling a median: all 13 matched events move closer to their
+reference location. Against the eleven WBNET events
+its mean offset shrinks from +0.32 km north / +0.56 km east to −0.02 / +0.13 km
+(`review --tag ssst`): the north-east displacement that every run so far
+showed is systematic relative to the WBNET locations, and the terms absorb it.
+What they absorb — 1D-model error along these paths, a systematic PhaseNet
+timing offset against Cake, or a location convention of the WBNET catalog
+itself — this experiment cannot separate: it shows that empirical corrections
+remove the misfit against WBNET, not what caused it. Origin times
+tighten (median 0.063 s → 0.009 s) and the semblance of the matched events
+rises from 1.02–1.51 to 1.24–1.89, i.e. the stacks focus better. Depth is
+unchanged (median 0.10 km before and after, at the 0.10 km constant-depth
+null), so depth agreement stays uninformative on this geometry. Every WBNET
+event is matched within 0.08 s; the two PRU entries sit at +0.86 s and
++0.99 s, and the latter (#3, listed 31.5 s before WBNET #4 — the same
+earthquake or not, the reference does not say) fell at +1.0006 s in an
+earlier run of the identical configuration: Qseek's PhaseNet inference is not
+bit-reproducible, and that event lives on the ±1 s boundary. The catalog grows
+(1071 → 1114 detections, 130 → 140 pick-supported), which is what sharper
+stacks do to a MAD threshold and is not a validated gain.
+
+**Lassie gains little.** Its median epicentre error moves from 2.11 km to
+1.98 km and the east offset from +1.75 km to +1.14 km — four matches (events
+3, 5, 7 and 8) move to another node, the other nine stay where they were —
+while its
+origin-time and depth errors do not change and the same three events still go
+to the 2 km node. A 0.1 s correction shifts an arrival by roughly 0.6 km at
+crustal velocities, below a 2 km node spacing. These corrections do not touch
+Lassie's depth error at all, which fits its being a characteristic-function
+and geometry problem rather than a travel-time one — the reading the 1 km
+grid variant also supports — though a differently derived correction could
+still behave differently.
+
+Caveats that bound the claim: the terms were learned from one cluster and
+evaluated on events in that cluster, so this shows that station terms fix
+Qseek's location bias *where the reference events are*; PhaseNet is both
+Qseek's characteristic function and the picker behind the terms, so any
+systematic PhaseNet pick bias is corrected for Qseek and only partly for
+Lassie's STA/LTA onset; the static terms alone reproduce the held-out gain,
+so this shows the value of station terms on this cluster, not of
+source-specific over static ones; Lassie's threshold is re-calibrated by the
+same rule in both of its runs, which keeps the rule equal, not the false-alarm
+rate; and the evaluation day, although held out of the terms, is one day with
+thirteen events.

@@ -41,7 +41,7 @@ def stage_waveforms(settings: RunSettings, blacklist: Collection[str] = ()) -> l
     coarsest channel in the pile, so a 1 Hz LH? stream would drop detection
     timing to 1 s even though a trace selector excludes it from the stack.
 
-    Staging also keeps each run off the full 2.2 GB, 14-day archive, which both
+    Staging also keeps each run off the full 14-day archive, which both
     tools would otherwise index in full.
 
     A station named in `blacklist` ("NET.STA") is not staged, which keeps it out
