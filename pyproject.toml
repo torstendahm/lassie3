@@ -1,7 +1,7 @@
 [project]
 name = "lassie3"
 version = "0.1.0"
-description = "Add your description here"
+description = "Earthquake detection and location with Lassie v1, extended with PhaseNet, octree refinement, station terms and magnitudes, and compared with Qseek"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]

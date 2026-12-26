@@ -2,7 +2,7 @@
 
 Accuracy is measured against the ISC events of the day, reliability by what
 each method still reports on the time-shifted day of `shift_stations.py`.
-Expects the runs listed in the README section "PhaseNet inside Lassie"; a method
+Expects the runs described in docs/results.md, "PhaseNet inside Lassie"; a method
 without runs is left out.
 
     uv run python scripts/compare_methods.py

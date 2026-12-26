@@ -228,7 +228,7 @@ class RunSettings:
         """Waveforms for `day` only, symlinked out of the 14-day archive.
 
         Both Lassie and Qseek index every file they are pointed at, so handing
-        them the whole archive would cost a 2.2 GB scan per run.
+        them the whole archive would cost a scan of all 14 days per run.
         """
         return self.results_dir / "_stage" / self.day_str
 

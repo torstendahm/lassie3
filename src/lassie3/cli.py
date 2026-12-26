@@ -64,7 +64,7 @@ def _threshold(keyword: str):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="lassie3",
-        description="Baseline comparison of Lassie v1 and Qseek on ICDP Eger data.",
+        description="Detect and locate earthquakes with the extended Lassie v1, and compare it with Qseek.",
     )
     parser.add_argument("--day", type=_day, default=DEFAULT_DAY,
                         help=f"UTC day to process (default: {DEFAULT_DAY})")
