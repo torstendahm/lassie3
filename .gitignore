@@ -8,7 +8,7 @@ results/
 # The waveform archive is 5.8 GB; refetch with `task data:download`.
 data_icdp_eger/
 
-# Third-party catalogs and papers; sources are cited in the README.
+# Third-party catalogs and papers; sources are cited in docs/.
 /catalogs/
 
 .DS_Store

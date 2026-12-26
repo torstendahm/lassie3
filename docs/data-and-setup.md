@@ -13,7 +13,7 @@ LNDWU also records a 200 Hz rotational sensor (`HJ1-3`); only its `HH?`
 channels are used, which the `HH?` channel selection in `RunSettings.channels`
 enforces for every station. The WB (7), 6A (4) and 1D (1) stations remain
 restricted at GEOFON and need an EIDA token, without which the download
-silently yields metadata but no waveforms:
+reports `fail` for their waveforms and fetches only the metadata:
 
 ```sh
 EIDA_TOKEN=~/.eidatoken task data:download

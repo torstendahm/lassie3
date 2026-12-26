@@ -21,8 +21,8 @@ from lassie3.settings import PROJECT_DIR, RunSettings
 
 BASE = RunSettings()
 PANELS = (
-    ("Lassie v1, as shipped", read_lassie, ""),
-    ("Lassie, extended here", read_lassie, "my-run"),
+    ("Lassie v1", read_lassie, ""),
+    ("lassie3", read_lassie, "my-run"),
     ("Qseek, same station terms", read_qseek, "ssst"),
 )
 INK, MUTED, GRID, ACCENT = "#222222", "#666666", "#e4e4e4", "#1f6feb"

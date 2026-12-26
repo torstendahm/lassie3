@@ -311,6 +311,9 @@ in the cluster, counted as above:
 | 20 | 2024-03-20 | 105 | 109 | 93 |
 | | 2024-03-21 | 428 | 445 | 436 |
 
+- In the whole search volume, the strongest-first rule gives 110 detections without a
+  false alarm on 2024-03-20 (at 44 MAD), Lassie's rule 105. This is the number in the
+  README; `scripts/compare_methods.py strongest` prints it.
 - At 50 MAD there are still no false alarms on either day, with 103 detections
   instead of 100 and 373 instead of 357.
 - The median errors in origin time and epicentre stay the same to within
