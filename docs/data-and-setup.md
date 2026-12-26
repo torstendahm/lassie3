@@ -61,9 +61,10 @@ same file, so substituting your own keeps the comparison fair:
 uv run lassie3 --velocity-model my_model.nd run-qseek
 ```
 
-## Stock code
+## The original packages
 
-Lassie, Qseek and pyrocko run unmodified. Every installed `.py` file was
+The source code of Lassie, Qseek and pyrocko is not changed; everything lassie3 adds
+is in its own code, in `src/lassie3`. Every installed `.py` file was
 compared byte-for-byte against a clean checkout of the locked commit (Lassie
 14/14, Qseek 115/115, pyrocko 347/347 identical), nothing in `src/lassie3`
 monkeypatches them, and the C extensions are compiled from the upstream

@@ -122,7 +122,11 @@ shows how the files have to be arranged.
 
 ## Credits and licence
 
-Built on [Lassie](https://git.pyrocko.org/pyrocko/lassie), [Qseek](https://github.com/pyrocko/qseek)
-and [Pyrocko](https://pyrocko.org), which run unmodified, and on PhaseNet from
-[SeisBench](https://github.com/seisbench/seisbench). The comparison was started in
-[romnn/lassie3](https://github.com/romnn/lassie3). Licensed under the [GPL 3](LICENSE).
+lassie3 is an add-on to Lassie, not a changed copy of it. It installs the original
+[Lassie](https://git.pyrocko.org/pyrocko/lassie), [Qseek](https://github.com/pyrocko/qseek)
+and [Pyrocko](https://pyrocko.org) and adds everything new in its own code. Without the
+new options, you get the search of Lassie v1.
+
+PhaseNet comes from [SeisBench](https://github.com/seisbench/seisbench). The project
+started as [romnn/lassie3](https://github.com/romnn/lassie3). It is licensed under the
+[GPL 3](LICENSE).

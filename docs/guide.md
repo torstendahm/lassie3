@@ -4,7 +4,8 @@
 
 This project adds four options to Lassie v1. The first three work on their
 own, the last one needs `--lassie-refine`. Without them Lassie runs as before.
-Lassie's own code is not changed.
+The installed Lassie package itself is not changed; the options are added by the code of
+this project.
 
 | Option | What it does | When to use it |
 |---|---|---|
