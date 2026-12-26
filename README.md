@@ -11,7 +11,8 @@ you just need a detector, Qseek does about as well.
 
 ![Depth sections of 13 earthquakes: Lassie v1 puts them up to 8 km too shallow or 2 km too deep, lassie3 and Qseek put most of them within a few hundred metres of the catalog.](docs/images/overview.png)
 
-*Thirteen earthquakes of 20 March 2024 on the German–Czech border, and where each program puts them.*
+*Thirteen earthquakes of 20 March 2024 on the German–Czech border, and where each program puts them.
+Lassie v1 is shown with its default threshold; the table below uses stricter ones.*
 
 ## What it does
 
@@ -22,21 +23,27 @@ adds to Lassie v1, each as an option of its own:
 - **PhaseNet signals:** a [neural network](https://doi.org/10.1093/gji/ggy423) marks the P and S waves, instead of Lassie's amplitude ratios.
 - **Octree search:** the 2 km grid is refined to 250 m around every candidate.
 - **Station terms:** travel-time corrections, learned from earthquakes with known locations.
-- **Magnitudes:** five scales are included, and you can add your own.
+- **Strongest first:** detections are chosen by strength, so that fewer earthquakes close in time are lost.
 
-Because every part can be switched on alone, you can see which one matters. And
-false alarms are counted, not guessed: in the tests, each method also ran on a day
-whose stations were shifted in time, where every detection is false.
+Magnitudes are calculated afterwards, with one of five included scales or your own.
 
-| 2024-03-20, nine stations | Lassie v1 | lassie3 | Qseek with station terms |
+**Which part matters?** PhaseNet brings the detections: 96 instead of 19 without a false
+alarm. The octree and the station terms bring the accuracy, but only together: 0.2 km
+instead of 0.7 or 1.0 km with one of them.
+
+False alarms are counted, not guessed. In the tests, each method also ran on a day whose
+stations were shifted in time, where every detection is false. The table uses the lowest
+threshold that leaves none there; lassie3 and Qseek both use station terms.
+
+| 2024-03-20, nine stations | Lassie v1 | lassie3 | Qseek |
 |---|---:|---:|---:|
 | Detections without a false alarm | 19 | 110 | 101 |
 | Catalogued earthquakes among them | 10 of 13 | 13 of 13 | 13 of 13 |
 | Median error on the map / in depth | 2.1 / 2.2 km | 0.2 / 0.15 km | 0.2 / 0.1 km |
 
 This is one day with 13 earthquakes in one place, and the station terms come from the
-same catalog. On five more days in three regions, lassie3 and Qseek find about the same
-earthquakes, Qseek often a few percent more. See [Results](docs/results.md).
+same catalog. On five more days in three regions, lassie3 and Qseek find practically the
+same number of catalogued earthquakes. See [Results](docs/results.md).
 
 ## Installation
 
@@ -53,7 +60,7 @@ task sync
 
 ## Quick start
 
-This reproduces the middle panel of the picture. The data are open, but large: 5.8 GB
+This locates the 13 earthquakes as in the middle panel of the picture. The data are open, but large: 5.8 GB
 for nine stations and 14 days. Failed downloads from the networks WB, 6A and 1D are
 expected, because those stations are restricted.
 
@@ -65,7 +72,7 @@ lassie3 prepare          # waveforms, stations and velocity model of 2024-03-20
 lassie3 ssst-terms       # station terms, learned from the other 13 days
 lassie3 fetch-catalog    # the reference catalog, from the ISC
 
-# PhaseNet, octree and station terms; the last line sets the threshold, here 40 times the noise
+# detect and locate, with a threshold of 40 times the noise level
 lassie3 --tag my-run \
     --lassie-cf phasenet --lassie-refine 250 --lassie-peaks strongest --station-terms \
     run-lassie --lassie-mad-multiple 40
@@ -97,9 +104,9 @@ magnitudes, run
 lassie3 --tag my-run --station-terms magnitudes --scale webnet
 ```
 
-**Your own data:** `--data-dir` selects another data folder and `--center LAT LON` another
-region. The [guide](docs/guide.md#other-days-stations-and-regions) shows how the files have
-to be arranged.
+**Your own data:** choose them with `--data-dir`, `--day`, `--center LAT LON` and a
+`--velocity-model` of the region. The [guide](docs/guide.md#other-days-stations-and-regions)
+shows how the files have to be arranged.
 
 **The comparison with Qseek:** `task all` runs both programs as shipped; after it,
 `task ssst` runs both with station terms.
